@@ -29,6 +29,16 @@ class Test(TestCase):
             self.assertTrue(matches('/home/michael/dir/main.pyc'))
             self.assertTrue(matches('/home/michael/__pycache__'))
 
+    def test_initial_byte_order_mark(self):
+        rules = '\ufeff*.log\n\ufeffnotes'
+        with patch('builtins.open', mock_open(read_data=rules)):
+            from_file = parse_gitignore('/home/michael/.gitignore')
+        from_string = parse_gitignore_str(rules, '/home/michael')
+        for matches in (from_file, from_string):
+            self.assertTrue(matches('/home/michael/build.log'))
+            self.assertFalse(matches('/home/michael/notes'))
+            self.assertTrue(matches('/home/michael/\ufeffnotes'))
+
     def test_incomplete_filename(self):
         matches = parse_gitignore_str('o.py', base_dir='/home/michael')
         self.assertTrue(matches('/home/michael/o.py'))
