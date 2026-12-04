@@ -28,6 +28,8 @@ def _parse_gitignore_lines(lines, full_path, base_dir):
     base_dir = _normalize_path(base_dir)
     rules = []
     for line_no, line in enumerate(lines, start=1):
+        if line_no == 1 and line.startswith('\ufeff'):
+            line = line[1:]
         rule = rule_from_pattern(
             line.rstrip('\n'), base_path=base_dir, source=(full_path, line_no))
         if rule:
