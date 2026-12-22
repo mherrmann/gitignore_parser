@@ -204,6 +204,17 @@ data/**
         self.assertFalse(matches('/home/michael/abc/def'))
         self.assertFalse(matches('/home/michael/abcXYZdef'))
 
+    def test_escaped_characters_and_posix_classes(self):
+        for pattern, path in (
+            (r'foo\*', 'foo*'), (r'\??\?b', '?a?b'),
+            (r'[[:upper:]]', 'A'),
+            (r'[[:digit:][:upper:][:space:]]', '1'),
+            (r'[\-_]', '-'), (r'[\]]', ']'),
+        ):
+            with self.subTest(pattern=pattern, path=path):
+                matches = parse_gitignore_str(pattern, base_dir='/home/michael')
+                self.assertTrue(matches('/home/michael/' + path))
+
     def test_symlink_to_another_directory(self):
         with TemporaryDirectory() as project_dir:
             project_dir = Path(project_dir).resolve()
