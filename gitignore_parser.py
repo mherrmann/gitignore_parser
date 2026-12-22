@@ -1,6 +1,7 @@
 import collections
 import os
 import re
+import string
 
 from os.path import abspath, dirname, join
 from pathlib import Path
@@ -149,6 +150,15 @@ class IgnoreRule(collections.namedtuple('IgnoreRule_', IGNORE_RULE_FIELDS)):
         return matched
 
 
+POSIX_CLASSES = {
+    'alnum': 'a-zA-Z0-9', 'alpha': 'a-zA-Z', 'blank': ' \t',
+    'cntrl': r'\x00-\x1f\x7f', 'digit': '0-9', 'graph': '!-~',
+    'lower': 'a-z', 'print': ' -~',
+    'punct': re.escape(string.punctuation.replace('/', '')),
+    'space': ' \t\n\r\v\f', 'upper': 'A-Z', 'xdigit': 'a-fA-F0-9',
+}
+
+
 # Frustratingly, python's fnmatch doesn't provide the FNM_PATHNAME
 # option that .gitignore's behavior depends on.
 def fnmatch_pathname_to_regex(
@@ -189,22 +199,64 @@ def fnmatch_pathname_to_regex(
             res.append(seps_group)
         elif c == '[':
             j = i
-            if j < n and pattern[j] == '!':
+            if j < n and pattern[j] in ('!', '^'):
                 j += 1
             if j < n and pattern[j] == ']':
                 j += 1
             while j < n and pattern[j] != ']':
-                j += 1
+                if pattern[j] == '\\' and j + 1 < n:
+                    j += 2
+                elif pattern[j:j + 2] == '[:':
+                    end = pattern.find(':]', j + 2)
+                    if end != -1 and pattern[j + 2:end] in POSIX_CLASSES:
+                        j = end + 2
+                    else:
+                        j += 1
+                else:
+                    j += 1
             if j >= n:
-                res.append('\\[')
+                if '\\]' in pattern[i:]:
+                    res.append('(?!)')
+                    i = n
+                else:
+                    res.append('\\[')
             else:
-                stuff = pattern[i:j].replace('\\', '\\\\').replace('/', '')
+                stuff = []
+                k = i
+                while k < j:
+                    if pattern[k] == '\\' and k + 1 < j:
+                        if pattern[k + 1] != '/':
+                            stuff.append(re.escape(pattern[k + 1]))
+                        k += 2
+                    elif pattern[k:k + 2] == '[:':
+                        end = pattern.find(':]', k + 2)
+                        if end != -1 and end < j and pattern[k + 2:end] in POSIX_CLASSES:
+                            stuff.append(POSIX_CLASSES[pattern[k + 2:end]])
+                            k = end + 2
+                        else:
+                            stuff.append(pattern[k])
+                            k += 1
+                    else:
+                        if pattern[k] != '/':
+                            stuff.append(pattern[k])
+                        k += 1
+                stuff = ''.join(stuff)
+                negated = pattern[i] in ('!', '^')
                 i = j + 1
-                if stuff[0] == '!':
+                if not stuff:
+                    res.append('(?!)')
+                    continue
+                if stuff in ('!', '^') and negated:
+                    res.append(nonsep)
+                    continue
+                if negated:
                     stuff = ''.join(['^', stuff[1:]])
                 elif stuff[0] == '^':
                     stuff = ''.join('\\' + stuff)
                 res.append('[{}]'.format(stuff))
+        elif c == '\\' and i < n:
+            res.append(re.escape(pattern[i]))
+            i += 1
         else:
             res.append(re.escape(c))
     if anchored:
